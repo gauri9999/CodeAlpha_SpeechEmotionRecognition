@@ -1,17 +1,15 @@
+import os
+import tempfile
+from pathlib import Path
+
 import streamlit as st
 import numpy as np
 import tensorflow as tf
-import tempfile
-import os
 
-from pathlib import Path
 from audio_features import extract_features
 
 
-# ==========================================
-# PAGE CONFIGURATION
-# ==========================================
-
+# Page Configuration
 st.set_page_config(
     page_title="Speech Emotion Recognition",
     page_icon="🎙️",
@@ -19,91 +17,62 @@ st.set_page_config(
 )
 
 
-# ==========================================
-# MODEL PATHS
-# ==========================================
-
-BASE_DIR = Path(__file__).parent
-
-MODEL_PATH = BASE_DIR / "models" / "speech_emotion_model.keras"
-
-LABELS_PATH = BASE_DIR / "models" / "emotion_labels.npy"
+# Project Directory
+BASE_DIR = Path(__file__).resolve().parent
 
 
-# ==========================================
-# LOAD MODEL
-# ==========================================
-
+# Load Trained Model
 @st.cache_resource
 def load_model():
 
-    # Check model file
-    if not MODEL_PATH.exists():
+    model_path = BASE_DIR / "speech_emotion_model.keras"
+    labels_path = BASE_DIR / "emotion_labels.npy"
+
+    if not model_path.exists():
         raise FileNotFoundError(
-            f"Model file not found: {MODEL_PATH}"
+            f"Model file not found: {model_path}"
         )
 
-    # Check labels file
-    if not LABELS_PATH.exists():
+    if not labels_path.exists():
         raise FileNotFoundError(
-            f"Emotion labels file not found: {LABELS_PATH}"
+            f"Emotion labels file not found: {labels_path}"
         )
 
-    # Load trained CNN model
     model = tf.keras.models.load_model(
-        str(MODEL_PATH),
+        str(model_path),
         compile=False
     )
 
-    # Load emotion labels
     labels = np.load(
-        str(LABELS_PATH),
+        str(labels_path),
         allow_pickle=True
     )
 
     return model, labels
 
 
-# ==========================================
-# MODEL INITIALIZATION
-# ==========================================
-
+# Load Model Safely
 try:
-
     model, emotion_labels = load_model()
 
 except Exception as e:
-
     st.error("Unable to load the trained emotion recognition model.")
-
     st.exception(e)
-
     st.stop()
 
 
-# ==========================================
-# APPLICATION TITLE
-# ==========================================
-
+# Application Interface
 st.title("🎙️ Speech Emotion Recognition")
 
 st.write(
     "Upload an audio file and let our Deep Learning "
-    "model identify the emotion in your voice."
-)
-
-st.info(
-    "This application uses a CNN model trained "
-    "on the RAVDESS speech emotion dataset."
+    "CNN model identify the emotion in your voice."
 )
 
 st.divider()
 
 
-# ==========================================
-# AUDIO UPLOAD
-# ==========================================
-
+# Audio Upload
 uploaded_file = st.file_uploader(
     "Upload your audio file (WAV)",
     type=["wav"]
@@ -112,21 +81,23 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    # Play uploaded audio
     st.audio(
         uploaded_file,
         format="audio/wav"
     )
 
-    if st.button("Analyze Emotion", type="primary"):
-
-        temp_path = None
+    if st.button(
+        "Analyze Emotion",
+        type="primary"
+    ):
 
         with st.spinner("Analyzing your voice..."):
 
+            temp_path = None
+
             try:
 
-                # Save uploaded audio temporarily
+                # Save Temporary Audio File
                 with tempfile.NamedTemporaryFile(
                     delete=False,
                     suffix=".wav"
@@ -139,25 +110,15 @@ if uploaded_file is not None:
                     temp_path = temp_file.name
 
 
-                # ==================================
-                # FEATURE EXTRACTION
-                # ==================================
-
+                # Extract Audio Features
                 features = extract_features(temp_path)
 
                 if features is None:
-
-                    st.error(
-                        "Could not extract features from audio."
-                    )
-
+                    st.error("Could not process audio.")
                     st.stop()
 
 
-                # ==================================
-                # PREPARE MODEL INPUT
-                # ==================================
-
+                # Prepare Input
                 features = np.asarray(
                     features,
                     dtype=np.float32
@@ -174,53 +135,39 @@ if uploaded_file is not None:
                 )
 
 
-                # ==================================
-                # PREDICTION
-                # ==================================
-
+                # Model Prediction
                 predictions = model.predict(
                     features,
                     verbose=0
                 )[0]
 
+                predicted_index = np.argmax(predictions)
 
-                # Find predicted emotion
-                predicted_index = int(
-                    np.argmax(predictions)
-                )
-
-                predicted_emotion = str(
-                    emotion_labels[predicted_index]
-                )
-
+                predicted_emotion = emotion_labels[
+                    predicted_index
+                ]
 
                 confidence = float(
                     predictions[predicted_index] * 100
                 )
 
 
-                # ==================================
-                # DISPLAY RESULT
-                # ==================================
-
+                # Display Result
                 st.success("Analysis Completed!")
 
                 st.subheader("Predicted Emotion")
 
                 st.markdown(
-                    f"## 🎯 {predicted_emotion.upper()}"
+                    f"## 🎯 {str(predicted_emotion).upper()}"
                 )
 
                 st.metric(
-                    label="Model Confidence",
-                    value=f"{confidence:.2f}%"
+                    "Model Confidence",
+                    f"{confidence:.2f}%"
                 )
 
 
-                # ==================================
-                # EMOTION PROBABILITY DISTRIBUTION
-                # ==================================
-
+                # Emotion Probability Distribution
                 st.subheader(
                     "Emotion Probability Distribution"
                 )
@@ -247,24 +194,17 @@ if uploaded_file is not None:
             except Exception as e:
 
                 st.error(
-                    "An error occurred while analyzing the audio."
+                    f"Prediction Error: {str(e)}"
                 )
-
-                st.exception(e)
 
 
             finally:
 
-                # Remove temporary audio file
                 if temp_path and os.path.exists(temp_path):
-
                     os.remove(temp_path)
 
 
-# ==========================================
-# FOOTER
-# ==========================================
-
+# Footer
 st.divider()
 
 st.caption(
